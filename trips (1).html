@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ru" class="light-style">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>my.itmo — Командировки (прототип)</title>
+<link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="trips.css">
+</head>
+<body>
+<div class="layout">
+  <nav class="side">
+    <div class="logo">my<b>◀</b><i>itmo</i></div>
+    <a>Главная</a><a>Расписание</a><a>Зачётка</a><a>Учебный план</a><a>Запись по выбору</a><a>Спорт</a><a>Практики</a><a>Финансы</a><a>Персоналии</a><a>Заявки и очереди</a><a>Сервисы</a>
+    <a class="on" id="navTr">Командировки</a>
+  </nav>
+  <div class="main">
+    <div class="top"><h1 id="title"></h1>
+      <div class="user"><select class="role" id="role" title="Только для демо: переключение роли">
+        <option value="emp">Роль: командируемый</option><option value="mgr">Роль: менеджер ОПС</option><option value="sig">Роль: подписант</option></select>
+        <div class="av">АБ</div><div>Алена Бородина<br><small style="color:#999">465269</small></div></div></div>
+    <div id="view"></div>
+  </div>
+</div>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ME={name:'Бородина Алена Владимировна',unit:'ОПС',pos:'Менеджер'};
+const ROUTE=[['Директор по стратегическому развитию','Д. К. Козлова'],['Главный бухгалтер','Е. А. Прудентова'],['Начальник ПФУ','Н. А. Толстов'],['Руководитель ДРС','К. Ю. Иванова'],['Финансовый директор','А. В. Иванов']];
+const POS=['Менеджер','Доцент','Инженер','Преподаватель','Старший научный сотрудник','Обучающийся'];
+const SRC=['Возмещение работником расходов на проезд','Возмещение работником расходов на проживание','Средства подразделения (ЦФУ)','Грант / проект НИР','Организационный взнос'];
+const ST={draft:'черновик',review:'заявка на проверке',returned:'возвращена на доработку',approval:'на согласовании',approved:'согласована',rejected:'отклонена'};
+const HOL=['01-01','01-02','01-03','01-04','01-05','01-06','01-07','01-08','02-23','03-08','05-01','05-09','06-12','11-04'];
+const done=[1,1,1,1,1],two=[1,0,1,1,0];
+let n=7,seq=0;
+const mk=(o)=>Object.assign({owner:'x',goal:'Принять участие в конференции LOVE & SCIENCE',basis:'Служебное задание',src:[{art:'Возмещение работником расходов на проезд',inc:'1234',cfu:'567',add:'89'}],comment:'',files:[],hist:[]},o);
+let trips=[
+ mk({id:'TR-001',owner:'me',...ME,start:'2026-12-28',end:'2026-12-30',country:'КНР',city:'Пекин',status:'approved',signers:done}),
+ mk({id:'TR-002',owner:'me',...ME,start:'2027-04-01',end:'2027-04-20',country:'Россия',city:'Нижний Новгород',status:'approval',signers:two}),
+ mk({id:'TR-003',owner:'me',...ME,start:'2027-06-01',end:'2027-06-09',country:'Россия',city:'Адлер',status:'review'}),
+ mk({id:'TR-004',name:'Федотова Анна Игоревна',unit:'ДРС',pos:'Менеджер',start:'2027-03-10',end:'2027-03-15',country:'КНР',city:'Чанчунь',status:'review',comment:'Оплата проживания будет наличными'}),
+ mk({id:'TR-005',name:'Болдинова Мария Алексеевна',unit:'ФТМИ',pos:'Обучающийся',start:'2027-03-10',end:'2027-03-15',country:'КНР',city:'Чанчунь',status:'review'}),
+ mk({id:'TR-006',name:'Смирнов Павел Олегович',unit:'ДИС',pos:'Инженер',start:'2027-02-02',end:'2027-02-06',country:'Германия',city:'Берлин',status:'approval',signers:two}),
+ mk({id:'TR-007',name:'Орлова Дарья Сергеевна',unit:'ФБИТ',pos:'Доцент',start:'2027-05-12',end:'2027-05-16',country:'Сербия',city:'Белград',status:'approval',signers:two})];
+let S={role:'emp',view:'mine',tab:'',q:'',hist:false,tip:true,pick:null};
+const iso=(y,m,d)=>`${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+const fd=s=>s?s.split('-').reverse().join('.'):'';
+const days=t=>Math.round((new Date(t.end)-new Date(t.start))/864e5)+1;
+const now=()=>new Date().toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
+const log=(t,who,txt)=>t.hist.push(`${now()} — ${who}: ${txt}`);
+
+/* ---------- views ---------- */
+function render(){
+  const v=$('#view'),r=S.role;
+  if(r==='emp'||(r==='mgr'&&S.view==='mine')){$('#title').textContent='Мои командировки';v.innerHTML=(r==='mgr'?'<button class="back" data-a="choice">← Назад</button>':'')+empView();}
+  else if(r==='mgr'&&S.view==='choice'){$('#title').textContent='Командировки';v.innerHTML=choice();}
+  else if(r==='mgr'){$('#title').textContent='Командировки сотрудников';v.innerHTML='<button class="back" data-a="choice">← Назад</button>'+list(['review','approval','rejected|returned','approved'],['Ожидают проверки','В работе','Отклонённые','Согласованные'],'Проверить',(t)=>t.status==='review'?'review':'view');}
+  else{$('#title').textContent='Командировки на согласовании';v.innerHTML=list(['approval','rejected','approved'],['Ожидают согласования','Отклонённые','Согласованные'],'Согласовать',t=>t.status==='approval'?'sign':'view');}
+}
+function empView(){
+  const mine=trips.filter(t=>t.owner==='me'),shown=S.hist?mine:mine.filter(t=>!['approved','rejected'].includes(t.status)||true);
+  let c='';
+  for(let y=2026;y<=2027;y++){c+=`<div class="yr">${y}</div><div class="months">`;
+    for(let m=(y==2026?10:0);m<(y==2026?12:12);m++){
+      const nm=new Date(y,m,1).toLocaleString('ru-RU',{month:'long'}),off=(new Date(y,m,1).getDay()+6)%7,len=new Date(y,m+1,0).getDate();
+      c+=`<div><div class="mn">${nm[0].toUpperCase()+nm.slice(1)}, ${y}</div><div class="g">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(x=>`<span class="h">${x}</span>`).join('')}${'<span></span>'.repeat(off)}`;
+      for(let d=1;d<=len;d++){const k=iso(y,m,d),we=(off+d-1)%7>4||HOL.includes(k.slice(5)),p=S.pick,
+        tr=mine.some(t=>t.status!=='rejected'&&k>=t.start&&k<=t.end);
+        c+=`<span class="d ${we?'we':''} ${tr?'tr':''} ${p===k?'pk':''}" data-d="${k}">${d}</span>`;}
+      c+='</div></div>';}
+    c+='</div>';}
+  return `<div class="cols"><div class="calw">${c}</div><div class="side-r">
+   ${S.tip?`<div class="card tip"><div><b>Оформление командировки</b><br><br>${S.pick?'Выберите дату окончания':'Выберите дату начала и окончания в календаре'}</div><button data-a="tip">×</button></div>`:''}
+   <div class="card"><h4>Мои командировки <span class="dot" style="background:var(--primary-24);color:#000;width:auto;height:auto;padding:0 6px;border-radius:9px">${shown.length}</span></h4>
+   ${shown.map(t=>`<div class="ti" data-id="${t.id}">${fd(t.start)} - ${fd(t.end)} (${days(t)})<b>${esc(t.country)}, ${esc(t.city)}</b><span class="dot ${t.status}"></span>Статус: ${ST[t.status]}</div>`).join('')||'<div class="empty">Нет командировок</div>'}</div>
+   <div class="card"><h4>Легенда</h4><div class="lg"><span class="we" style="color:var(--pink)">7</span> Выходные и праздничные дни</div><div class="lg"><i></i> Командировка</div></div>
+   <button class="btn lt" data-a="clr">🕘 История командировок: ${S.hist?'все':'все'}</button>
+   <button class="btn big" data-a="new">Создать заявку</button></div></div>`;
+}
+function choice(){
+  const mine=trips.filter(t=>t.owner==='me'&&t.status==='approved'||t.id==='TR-001'),st=trips.filter(t=>t.owner!=='me'&&['review','approval'].includes(t.status)).slice(0,2);
+  const rw=t=>`<div class="row"><h3>${esc(t.name)}</h3><div style="color:#aaa;font-weight:600;font-size:.75rem">${esc(t.unit)}, ${esc(t.pos.toLowerCase())}</div><div class="rb"><span style="color:#333">Дата командировки:</span> <span>${fd(t.start)} - ${fd(t.end)}</span><br><span style="color:#333">Маршрут:</span> <span>${esc(t.country)}, ${esc(t.city)}</span></div></div>`;
+  return `<div class="choice"><div class="card"><h2>Мои командировки</h2>${trips.filter(t=>t.owner==='me').slice(0,1).map(rw).join('')}<div style="text-align:right"><button class="btn big" data-a="mine">Управление</button></div></div>
+  <div class="card"><h2>Командировки сотрудников</h2>${st.map(rw).join('')}<div style="text-align:right"><button class="btn big" data-a="staff">Управление</button></div></div></div>`;
+}
+function list(keys,names,btn,mode){
+  if(!S.tab||!names.includes(S.tab))S.tab=names[0];
+  const k=keys[names.indexOf(S.tab)].split('|'),q=S.q.toLowerCase();
+  const rows=trips.filter(t=>k.includes(t.status)&&t.name?.toLowerCase().includes(q)||k.includes(t.status)&&t.owner==='me'&&ME.name.toLowerCase().includes(q));
+  return `<div class="tabs">${names.map(x=>`<a class="${x==S.tab?'on':''}" data-tab="${x}">${x}</a>`).join('')}</div>
+  <div class="sr"><select class="role"><option>Все</option></select><input id="q" placeholder="Введите ФИО" value="${esc(S.q)}"><button class="btn" data-a="find">Найти</button></div>
+  ${rows.map(t=>`<div class="row"><div class="rh"><h3>${esc(t.name)}<small>${esc(t.unit)}, ${esc(t.pos.toLowerCase())}</small></h3><button class="btn" data-id="${t.id}" data-m="${mode(t)}">${mode(t)==='view'?'Открыть':btn}</button></div>
+  <div class="rb"><b>Дата командировки:</b> <span>${fd(t.start)} - ${fd(t.end)}</span><br><b>Маршрут:</b> <span>${esc(t.country)}, ${esc(t.city)}</span></div></div>`).join('')||'<div class="empty">Заявок нет</div>'}`;
+}
+
+function srcBlock(s,i,ro){const d=ro?'disabled':'',r=ro?'':'<em>*</em>',n=(c,l,v)=>`<div><label>${l}${c=='add'?'':r}</label><input class="num ${c}" inputmode="numeric" maxlength="12" value="${esc(v)}" ${d}></div>`;
+  return `<div class="src"><h5>Источник финансирования${i?' '+(i+1):''}</h5>${!ro&&i?'<button class="rmsrc" data-rmsrc title="Удалить источник">×</button>':''}<label>Выбор статьи расхода${r}</label><select class="sel" ${d}><option value="">Выберите</option>${SRC.map(o=>`<option ${o==s.art?'selected':''}>${o}</option>`).join('')}</select><div class="three">${n('inc','Статья дохода',s.inc||'')}${n('cfu','ЦФУ',s.cfu||'')}${n('add','Доп. аналитика',s.add||'')}</div></div>`;}
+/* ---------- modals ---------- */
+function modal(html,cls){const o=document.createElement('div');o.className='ov';o.innerHTML=`<div class="md ${cls||''}">${html}</div>`;o.onmousedown=e=>{o._d=e.target===o};o.onclick=e=>{if(e.target===o&&o._d)(o._close||(()=>o.remove()))()};document.body.append(o);return o;}
+function toast(msg){const o=modal(msg,'dlg');o.onclick=()=>o.remove();setTimeout(()=>o.remove(),1800);}
+function openForm(id,mode){
+  let t=trips.find(x=>x.id===id),isNew=!t;
+  if(isNew)t=mk({id:null,owner:'me',...ME,start:S.pick&&S.pick.s||'',end:S.pick&&S.pick.e||'',country:'',city:'',goal:'',basis:'',src:[{art:'',inc:'',cfu:'',add:''}],status:'draft'});
+  if(mode==='edit'&&!isNew&&!['draft','returned'].includes(t.status))mode='view';
+  const ro=mode!=='edit',d=ro?'disabled':'';
+  const title={edit:'Создание заявки',review:'Командировка сотрудника',sign:'Подписание командировки',view:'Командировка'}[mode];
+  const fld=(l,i,v,req,x='')=>`<label>${l}${req&&!ro?'<em>*</em>':''}</label><input id="${i}" value="${esc(v)}" ${d} ${x}>`;
+  const src=t.src.map((s,i)=>srcBlock(s,i,ro)).join('');
+  const route=ROUTE.map((r,i)=>`<span>${r[0]}</span><span><b>${r[1]}</b>${t.signers?(t.signers[i]?'<span class="ok">✓</span>':'<span class="wt">◔</span>'):''}</span>`).join('');
+  const o=modal(`<h2>${title}</h2>${t.status==='returned'&&mode==='edit'?`<div class="note"><b>Возвращено на доработку:</b> ${esc(t.mgrComment)}</div>`:''}
+  ${fld('ФИО','f-name',t.name,1,'class="auto" disabled')}${fld('Подразделение','f-unit',t.unit,1,'class="auto" disabled')}
+  <label>Должность${ro?'':'<em>*</em>'}</label><select id="f-pos" ${d}>${POS.map(p=>`<option ${p==t.pos?'selected':''}>${p}</option>`).join('')}</select>
+  ${fld('Цель поездки','f-goal',t.goal,1)}
+  <label>Даты поездки${ro?'':'<em>*</em>'}</label><div class="two"><input type="date" id="f-start" value="${t.start}" ${d}><input type="date" id="f-end" value="${t.end}" ${d}></div>
+  <div class="two"><div>${fld('Страна','f-country',t.country,1)}</div><div>${fld('Город','f-city',t.city,1)}</div></div>
+  ${fld('Обоснование','f-basis',t.basis,1)}
+  <div id="srcs">${src}</div>${ro?'':'<button class="addsrc" data-add>⊕ Источник</button>'}
+  ${fld('Комментарии','f-comment',t.comment,0)}
+  <label>Подтверждающие документы${ro?'':'<em>*</em>'}</label><div class="file" id="files">${ro?'':'<label for="fu">📎</label><input id="fu" type="file" multiple hidden accept=".pdf,.docx,.xlsx,.jpg,.jpeg,.png">'}<span id="fl"></span>${ro?'':'<small><em style="color:var(--pink)">*</em> Загрузите файл в формате PDF, DOCX, XLSX, JPEG или PNG (до 10 МБ)</small>'}</div>
+  ${mode!=='edit'?`<h3 style="margin:22px 0 0">Подписанты</h3><div class="sg">${route}</div>`:''}
+  ${mode==='review'?'<label>Комментарий к заявке</label><textarea id="f-mc" rows="2"></textarea>':''}
+  ${mode==='sign'?'<label>Комментарии от согласующего</label><textarea id="f-mc" rows="2"></textarea>':''}
+  ${t.hist.length&&mode!=='edit'?`<div class="hist"><b>История</b>${t.hist.map(h=>`<div>${esc(h)}</div>`).join('')}</div>`:''}
+  <div class="act">${{edit:'<button class="btn gr" data-s="draft">Сохранить черновик</button><button class="btn" data-s="review">Отправить на проверку</button>',review:'<button class="btn gr" data-s="back">Вернуть на доработку</button><button class="btn" data-s="accept">Принять в работу</button>',sign:'<button class="btn gr" data-s="rej">Отклонить</button><button class="btn" data-s="sign">Подписать УНЭП</button>',view:'<button class="btn gr" data-s="close">Закрыть</button>'}[mode]}</div>`);
+  const files=[...t.files],q=s=>o.querySelector(s);
+  const fl=()=>{if(!ro)q('#fl').innerHTML=files.map((f,i)=>`<span class="fi">${esc(f)} <b data-rm="${i}">×</b></span>`).join('');else q('#fl').innerHTML=files.map(f=>`<span class="fi">${esc(f)}</span>`).join('');};fl();
+  const val=()=>({goal:q('#f-goal').value.trim(),pos:q('#f-pos').value,start:q('#f-start').value,end:q('#f-end').value,country:q('#f-country').value.trim(),city:q('#f-city').value.trim(),basis:q('#f-basis').value.trim(),comment:q('#f-comment').value.trim(),src:[...o.querySelectorAll('.src')].map(b=>({art:b.querySelector('.sel').value,inc:b.querySelector('.inc').value.trim(),cfu:b.querySelector('.cfu').value.trim(),add:b.querySelector('.add').value.trim()})),files:[...files]});
+  const store=(st)=>{Object.assign(t,val(),{status:st});if(isNew){t.id='TR-'+String(++n).padStart(3,'0');trips.push(t);isNew=false;}};
+  o._close=()=>{if(mode==='edit'&&isNew){const v=val();if(v.goal||v.country||v.city||v.basis||files.length){store('draft');log(t,'Командируемый','черновик сохранён автоматически');}}o.remove();S.pick=null;render();};
+  if(!ro){
+    o.addEventListener('input',e=>{if(e.target.classList.contains('num'))e.target.value=e.target.value.replace(/\D/g,'');});
+    o.addEventListener('change',e=>{if(e.target.id!=='fu')return;for(const f of e.target.files){const ext=f.name.split('.').pop().toLowerCase();
+      if(!['pdf','docx','xlsx','jpg','jpeg','png'].includes(ext))alert(`Файл «${f.name}»: недопустимый тип`);else if(f.size>10*1048576)alert(`Файл «${f.name}»: больше 10 МБ`);else files.push(f.name);}e.target.value='';fl();});
+    o.addEventListener('click',e=>{if(e.target.dataset.rm!==undefined){files.splice(+e.target.dataset.rm,1);fl();}
+      if(e.target.dataset.add!==undefined)q('#srcs').insertAdjacentHTML('beforeend',srcBlock({},q('#srcs').children.length,false));
+      if(e.target.dataset.rmsrc!==undefined)e.target.closest('.src').remove();});
+  }
+  o.addEventListener('click',e=>{const a=e.target.dataset.s;if(!a)return;
+    if(a==='close')return o._close();
+    if(a==='draft'){store('draft');log(t,'Командируемый','сохранён черновик');o.remove();S.pick=null;render();}
+    if(a==='review'){const v=val(),bad=[];o.querySelectorAll('.bad').forEach(x=>x.classList.remove('bad'));
+      [['goal','f-goal'],['country','f-country'],['city','f-city'],['basis','f-basis']].forEach(([k,i])=>{if(!v[k])bad.push(q('#'+i));});
+      if(!v.start||!v.end||v.end<v.start)bad.push(q('#f-start'),q('#f-end'));
+      o.querySelectorAll('.src').forEach(b=>b.querySelectorAll('.sel,.num:not(.add)').forEach(x=>{if(!x.value.trim())bad.push(x);}));if(!files.length)bad.push(q('#files'));
+      if(bad.length){bad.forEach(x=>x.classList.add('bad'));return;}
+      const re=t.status==='returned';store('review');log(t,'Командируемый',re?'повторная отправка на проверку':'заявка отправлена на проверку');o.remove();S.pick=null;render();toast('Заявка была успешно отправлена!');}
+    if(a==='back'||a==='rej'){const c=q('#f-mc').value.trim();if(!c){q('#f-mc').classList.add('bad');return;}
+      t.mgrComment=c;t.status=a==='back'?'returned':'rejected';log(t,a==='back'?'Менеджер ОПС':'Подписант',(a==='back'?'возврат на доработку: ':'отклонено: ')+c);o.remove();render();}
+    if(a==='accept'){t.status='approval';t.signers=[0,0,0,0,0];const c=q('#f-mc').value.trim();log(t,'Менеджер ОПС','принято в работу, маршрут согласования построен'+(c?'. Комментарий: '+c:''));o.remove();render();}
+    if(a==='sign'){const c=modal('Подтвердите подписание документов УНЭП','dlg dlg2');
+      c.querySelector('.md').insertAdjacentHTML('beforeend','<div class="act"><button class="btn gr" data-x>Отмена</button><button class="btn" data-ok>Подписать</button></div>');
+      c.onclick=ev=>{if(ev.target.dataset.x!==undefined)c.remove();if(ev.target.dataset.ok!==undefined){const i=t.signers.indexOf(0);t.signers[i]=1;
+        log(t,ROUTE[i][1]+' ('+ROUTE[i][0]+')','подписано УНЭП');const cm=q('#f-mc').value.trim();if(cm)t.hist.push('Комментарий согласующего: '+cm);
+        if(!t.signers.includes(0)){t.status='approved';log(t,'Система','согласование завершено');}c.remove();o.remove();render();toast('Документ подписан');}};}
+  });
+}
+
+/* ---------- events ---------- */
+document.addEventListener('click',e=>{
+  const g=e.target.closest('[data-a],[data-id],[data-tab],[data-d]');if(!g||e.target.closest('.ov'))return;
+  const D=g.dataset;
+  if(D.d){const p=S.pick;if(!p){S.pick={k:D.d};S.pick=D.d;S._s=D.d;render();}else{const a=[S._s,D.d].sort();S.pick={s:a[0],e:a[1]};S._s=null;openForm(null,'edit');}return;}
+  if(D.tab){S.tab=D.tab;render();return;}
+  if(D.id){openForm(D.id,D.m||'edit');return;}
+  const a=D.a;
+  if(a==='new'){S.pick=null;openForm(null,'edit');}
+  else if(a==='tip'){S.tip=false;render();}
+  else if(a==='choice'){S.view='choice';S.tab='';render();}
+  else if(a==='mine'){S.view='mine';render();}
+  else if(a==='staff'){S.view='staff';S.tab='';S.q='';render();}
+  else if(a==='find'){S.q=$('#q').value;render();}
+});
+$('#role').onchange=e=>{S.role=e.target.value;S.view=S.role==='mgr'?'choice':S.role==='emp'?'mine':'sign';S.tab='';S.q='';S.pick=null;render();};
+$('#navTr').onclick=()=>{S.view=S.role==='mgr'?'choice':S.role==='emp'?'mine':'sign';render();};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){const o=[...document.querySelectorAll('.ov')].pop();if(o)(o._close||(()=>o.remove()))();}});
+render();
+</script>
+</body>
+</html>
