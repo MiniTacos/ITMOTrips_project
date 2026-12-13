@@ -129,7 +129,7 @@ function openForm(id,mode){
   if(!ro){
     o.addEventListener('input',e=>{if(e.target.classList.contains('num'))e.target.value=e.target.value.replace(/\D/g,'');});
     o.addEventListener('change',e=>{if(e.target.id!=='fu')return;for(const f of e.target.files){const ext=f.name.split('.').pop().toLowerCase();
-      if(!['pdf','docx','xlsx','jpg','jpeg','png'].includes(ext))alert(`Файл «${f.name}»: недопустимый тип`);else if(f.size>10*1048576)alert(`Файл «${f.name}»: больше 10 МБ`);else files.push(f.name);}e.target.value='';fl();});
+      if(!['pdf','docx','xlsx','jpg','jpeg','png'].includes(ext))alert(`Файл «${f.name}»: недопустимый тип`);else if(f.size>10*1048576)alert(`Файл «${f.name}»: весит больше разрешенного размера (10 МБ)`);else files.push(f.name);}e.target.value='';fl();});
     o.addEventListener('click',e=>{if(e.target.dataset.rm!==undefined){files.splice(+e.target.dataset.rm,1);fl();}
       if(e.target.dataset.add!==undefined)q('#srcs').insertAdjacentHTML('beforeend',srcBlock({},q('#srcs').children.length,false));
       if(e.target.dataset.rmsrc!==undefined)e.target.closest('.src').remove();});
